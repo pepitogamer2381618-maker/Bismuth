@@ -2,6 +2,9 @@
 
 using namespace geode::prelude;
 
+#if defined(_WIN32)
+
+// OpenCL interop below uses Windows-specific APIs (Win32 + WGL).
 #define CL_NO_CORE_PROTOTYPES
 #define CL_TARGET_OPENCL_VERSION 310
 #include <CL/cl_icd.h>
@@ -82,10 +85,10 @@ usize getNVidiaCudaCoresPerSM(cl_uint major, cl_uint minor) {
 bool fetchGPUCoreCountRaw(cl_device_id deviceID) {
     cl_uint coreCount;
     cl_int err = clGetDeviceInfo(
-        deviceID, 
-        CL_DEVICE_MAX_COMPUTE_UNITS, 
-        sizeof(coreCount), 
-        &coreCount, 
+        deviceID,
+        CL_DEVICE_MAX_COMPUTE_UNITS,
+        sizeof(coreCount),
+        &coreCount,
         NULL
     );
 
@@ -93,7 +96,7 @@ bool fetchGPUCoreCountRaw(cl_device_id deviceID) {
         return false;
 
     log::info("CL_DEVICE_MAX_COMPUTE_UNITS: {}", coreCount);
-    
+
     cl_uint nvMajor, nvMinor;
     cl_int err1 = clGetDeviceInfo(deviceID, CL_DEVICE_COMPUTE_CAPABILITY_MAJOR_NV, sizeof(cl_uint), &nvMajor, NULL);
     cl_int err2 = clGetDeviceInfo(deviceID, CL_DEVICE_COMPUTE_CAPABILITY_MINOR_NV, sizeof(cl_uint), &nvMinor, NULL);
@@ -105,7 +108,7 @@ bool fetchGPUCoreCountRaw(cl_device_id deviceID) {
     }
 
     if (isIntelGPU())
-        coreCount *= 2; // TODO: Check if this is a stupid thing to do
+        coreCount *= 2;
 
     log::info("Detected core count: {}", coreCount);
 
@@ -131,7 +134,7 @@ bool fetchGPUCoreCount() {
         std::string name = getPlatformName(platformID);
 
         my_clGetGLContextInfoKHR = (clGetGLContextInfoKHR_t*)clGetExtensionFunctionAddressForPlatform(platformID, "clGetGLContextInfoKHR");
-        
+
         if (!my_clGetGLContextInfoKHR) {
             log::warn("Failed to fetch 'clGetGLContextInfoKHR' from platform {}", name);
             continue;
@@ -181,6 +184,22 @@ isize getGPUCoreCount() {
 
     return gpuCoreCount;
 }
+
+#else
+
+// Android and other non-Windows targets do not expose the Win32/WGL
+// OpenCL interop used by the desktop implementation. Keep the manual
+// override available and let the renderer use its normal fallback.
+isize getGPUCoreCount() {
+    const int setting = Mod::get()->getSettingValue<int>("gpu_core_count");
+    if (setting > 0)
+        return setting;
+
+    log::warn("Automatic GPU core detection is unavailable on this platform; using the renderer fallback.");
+    return -1;
+}
+
+#endif
 
 $on_mod(Loaded) {
     getGPUCoreCount();
